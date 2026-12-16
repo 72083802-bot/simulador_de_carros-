@@ -118,6 +118,20 @@ def get_car_corners(x, y, angle_deg, length=88, width=44):
     return [(x + lx * cos_a - ly * sin_a, y + lx * sin_a + ly * cos_a) for lx, ly in local]
 
 
+def polygons_overlap(poly_a, poly_b):
+    for poly in (poly_a, poly_b):
+        for i in range(len(poly)):
+            j = (i + 1) % len(poly)
+            ax, ay = poly[i]
+            bx, by = poly[j]
+            nx, ny = -(by - ay), bx - ax
+            a_projected = [px * nx + py * ny for px, py in poly_a]
+            b_projected = [px * nx + py * ny for px, py in poly_b]
+            if max(a_projected) < min(b_projected) or max(b_projected) < min(a_projected):
+                return False
+    return True
+
+
 def draw_topdown_car(surf, x, y, angle_deg, color, steer_deg=0.0, braking=False, reverse=False):
     car_surf = pygame.Surface((130, 80), pygame.SRCALPHA)
     cx, cy = 65, 40
@@ -261,15 +275,9 @@ class ParkingMode:
         if not collided:
             for ox, oy, oang, _ in cfg["parked_cars"]:
                 o_corners = get_car_corners(ox, oy, oang, 86, 42)
-                for px, py in corners:
-                    if math.hypot(px - ox, py - oy) < 42:
-                        collided = True
-                        break
-                if not collided:
-                    for opx, opy in o_corners:
-                        if math.hypot(opx - c["x"], opy - c["y"]) < 42:
-                            collided = True
-                            break
+                if polygons_overlap(corners, o_corners):
+                    collided = True
+                    break
 
         if not collided:
             for cx_k, cy_k in cfg["cones"]:
@@ -290,7 +298,7 @@ class ParkingMode:
                     return
 
         # Verificar alineación dentro del cajón objetivo
-        tx, ty, tang, tw, tl = cfg["target"]
+        tx, ty, tang, *_ = cfg["target"]
         dist_center = math.hypot(c["x"] - tx, c["y"] - ty)
         ang_diff = abs((c["angle"] - tang + 180) % 360 - 180)
         self.aligned_ok = (dist_center <= 22.0 and ang_diff <= 11.0)

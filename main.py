@@ -583,7 +583,7 @@ class DrivingSimulator:
 
         max_y = HEIGHT + 40
         for i in range(len(projected) - 1):
-            n, seg, x2, y2, w2, s2 = projected[i]
+            n, seg, x2, y2, w2, _ = projected[i]
             _, _, x1, y1, w1, s1 = projected[i + 1]
 
             if y1 >= max_y:
