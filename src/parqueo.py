@@ -96,6 +96,96 @@ PARKING_LEVELS = [
             pygame.Rect(370, 310, 380, 115),   # Bloque central que obliga a girar en L
         ],
         "cones": [(895, 198), (895, 272)]
+    },
+    {
+        "name": "6. Caja Angosta (Entrada Frontal)",
+        "time": 100,
+        "start": (300, 520, 0),
+        "target": (720, 260, 0, 86, 52),
+        "parked_cars": [(610, 260, 0, (210, 55, 55)), (830, 260, 0, (55, 115, 215))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530)],
+        "cones": [(668, 290), (772, 290)]
+    },
+    {
+        "name": "7. Reversa entre Barreras",
+        "time": 105,
+        "start": (520, 540, 180),
+        "target": (520, 230, 180, 96, 54),
+        "parked_cars": [(390, 230, 180, (160, 165, 175)), (650, 230, 180, (55, 175, 95))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530)],
+        "cones": [(470, 285), (570, 285)]
+    },
+    {
+        "name": "8. Garaje con Columna",
+        "time": 110,
+        "start": (240, 500, -90),
+        "target": (770, 270, -90, 58, 112),
+        "parked_cars": [(670, 270, -90, (210, 55, 55)), (870, 270, -90, (55, 115, 215))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530), pygame.Rect(520, 250, 42, 42)],
+        "cones": [(732, 326), (808, 326)]
+    },
+    {
+        "name": "9. Paralelo Realista",
+        "time": 115,
+        "start": (250, 430, 0),
+        "target": (820, 350, 0, 120, 58),
+        "parked_cars": [(675, 350, 0, (55, 115, 215)), (965, 350, 0, (225, 185, 40)), (530, 350, 0, (175, 55, 185))],
+        "walls": [pygame.Rect(140, 260, 1000, 38), pygame.Rect(140, 535, 1000, 38), pygame.Rect(140, 260, 26, 313), pygame.Rect(1114, 260, 26, 313)],
+        "cones": [(748, 380), (892, 380)]
+    },
+    {
+        "name": "10. Doble Giro",
+        "time": 120,
+        "start": (240, 540, 0),
+        "target": (920, 185, 90, 58, 110),
+        "parked_cars": [(920, 330, 90, (210, 55, 55)), (820, 185, 90, (55, 115, 215))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530), pygame.Rect(420, 290, 220, 80), pygame.Rect(760, 390, 220, 70)],
+        "cones": [(882, 240), (958, 240)]
+    },
+    {
+        "name": "11. Cajón en Curva",
+        "time": 125,
+        "start": (300, 520, -45),
+        "target": (760, 260, -45, 58, 112),
+        "parked_cars": [(660, 260, -45, (150, 155, 165)), (860, 260, -45, (55, 115, 215))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530)],
+        "cones": [(710, 310), (810, 310)]
+    },
+    {
+        "name": "12. Patio Comercial",
+        "time": 130,
+        "start": (250, 540, 180),
+        "target": (650, 220, 180, 112, 58),
+        "parked_cars": [(650, 150, 180, (210, 55, 55)), (650, 290, 180, (55, 115, 215)), (850, 220, 180, (160, 165, 175))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530)],
+        "cones": [(595, 250), (705, 250)]
+    },
+    {
+        "name": "13. Laberinto de Conos",
+        "time": 135,
+        "start": (220, 520, 0),
+        "target": (900, 220, 0, 92, 58),
+        "parked_cars": [(780, 220, 0, (55, 115, 215)), (1020, 220, 0, (210, 55, 55))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530)],
+        "cones": [(430, 430), (520, 370), (610, 430), (700, 370), (848, 250), (952, 250)]
+    },
+    {
+        "name": "14. Reversa de Precisión",
+        "time": 140,
+        "start": (420, 540, 90),
+        "target": (420, 180, 90, 58, 112),
+        "parked_cars": [(420, 330, 90, (210, 55, 55)), (300, 180, 90, (55, 115, 215)), (540, 180, 90, (160, 165, 175))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530)],
+        "cones": [(382, 236), (458, 236)]
+    },
+    {
+        "name": "15. Examen Maestro de Maniobras",
+        "time": 150,
+        "start": (220, 540, -90),
+        "target": (960, 220, 180, 112, 58),
+        "parked_cars": [(960, 150, 180, (210, 55, 55)), (960, 290, 180, (55, 115, 215)), (560, 500, 0, (160, 165, 175))],
+        "walls": [pygame.Rect(140, 100, 1000, 26), pygame.Rect(140, 605, 1000, 26), pygame.Rect(140, 100, 26, 530), pygame.Rect(1114, 100, 26, 530), pygame.Rect(380, 300, 350, 100), pygame.Rect(790, 390, 220, 50)],
+        "cones": [(895, 190), (895, 250), (895, 310), (640, 460)]
     }
 ]
 
@@ -130,6 +220,18 @@ def polygons_overlap(poly_a, poly_b):
             if max(a_projected) < min(b_projected) or max(b_projected) < min(a_projected):
                 return False
     return True
+
+
+def point_in_polygon(x, y, polygon):
+    inside = False
+    j = len(polygon) - 1
+    for i in range(len(polygon)):
+        xi, yi = polygon[i]
+        xj, yj = polygon[j]
+        if ((yi > y) != (yj > y)) and (x < (xj - xi) * (y - yi) / (yj - yi + 1e-9) + xi):
+            inside = not inside
+        j = i
+    return inside
 
 
 def draw_topdown_car(surf, x, y, angle_deg, color, steer_deg=0.0, braking=False, reverse=False):
@@ -301,7 +403,16 @@ class ParkingMode:
         tx, ty, tang, *_ = cfg["target"]
         dist_center = math.hypot(c["x"] - tx, c["y"] - ty)
         ang_diff = abs((c["angle"] - tang + 180) % 360 - 180)
-        self.aligned_ok = (dist_center <= 22.0 and ang_diff <= 11.0)
+        target_width = cfg["target"][3]
+        target_length = cfg["target"][4]
+        target_corners = get_car_corners(tx, ty, tang, target_length, target_width)
+        car_corners = get_car_corners(c["x"], c["y"], c["angle"], 86, 42)
+        fully_inside = all(point_in_polygon(px, py, target_corners) for px, py in car_corners)
+        self.aligned_ok = (
+            dist_center <= 18.0
+            and ang_diff <= 9.0
+            and fully_inside
+        )
 
         if self.aligned_ok and abs(c["speed"]) <= 4.0:
             self.hold_timer += dt
@@ -376,7 +487,7 @@ class ParkingMode:
             surf.blit(mt, mt.get_rect(center=(self.W // 2, by + bh // 2)))
 
         # Controles abajo
-        ctrl = self.font_xs.render("[W/ARRIBA] Avanzar  |  [S/ABAJO] Reversa  |  [A/D] Volante  |  [ESPACIO] Freno de mano  |  [ESC] Menú", True, (230, 235, 240))
+        ctrl = self.font_xs.render("[W/ARRIBA] Avanzar  |  [S/ABAJO] Reversa  |  [A/D] Volante  |  [ESPACIO] Freno  |  [H] Bocina  |  [P] Pausa", True, (230, 235, 240))
         surf.blit(ctrl, ctrl.get_rect(center=(self.W // 2, self.H - 22)))
 
         # Pantalla de resultado del nivel de parqueo

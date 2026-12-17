@@ -4,8 +4,10 @@ import random
 import sys
 from src.vehiculos import VEHICLES, draw_vehicle_preview, draw_player_vehicle, draw_traffic_car_sprite
 from src.parqueo import PARKING_LEVELS, ParkingMode, draw_parking_icon
+from src.audio import AudioManager
 
 # --- INICIALIZACIÓN ---
+pygame.mixer.pre_init(22050, -16, 1, 512)
 pygame.init()
 WIDTH, HEIGHT = 1280, 720
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
@@ -44,16 +46,20 @@ class DrivingSimulator:
         self.state = "SELECT_VEHICLE"
         self.selected_vehicle = "AUTO"
         self.selected_level = 0
+        self.level_scroll = 0
         self.elapsed = 0.0
         self.message = ""
         self.msg_color = (255, 80, 60)
         self.msg_timer = 0.0
         self.auto_next_timer = 0.0
         self.parking = ParkingMode(WIDTH, HEIGHT)
+        self.audio = AudioManager()
 
     def start_level(self, vehicle_key, level_idx):
         self.selected_vehicle = vehicle_key
         self.selected_level = level_idx
+        self.audio.set_mode("PARK" if vehicle_key == "PARQUEO" else "DRIVE")
+        self.audio.play("start")
 
         if vehicle_key == "PARQUEO":
             self.parking.start(level_idx)
@@ -176,6 +182,22 @@ class DrivingSimulator:
                 if self.segments[warn_idx]["sign"] is None:
                     self.segments[warn_idx]["sign"] = {"type": "PELIGRO", "side": -1.15, "val": safe_warn_kmh}
 
+        # Peatones que atraviesan los pasos peatonales. Se mueven en
+        # dirección transversal a la carretera y deben ceder ante el vehículo.
+        self.pedestrians = []
+        pedestrian_colors = [(220, 190, 150), (70, 130, 190), (190, 70, 70), (50, 180, 120)]
+        for idx_ped in range(64, self.total_segs - 35, 64):
+            pedestrian_count = 2 if idx_ped % 128 == 0 else 1
+            for ped_no in range(pedestrian_count):
+                self.pedestrians.append({
+                    "z": float(idx_ped * SEG_LEN),
+                    "x": -1.25 + ped_no * 0.42,
+                    "speed": random.uniform(0.22, 0.38),
+                    "direction": 1 if ped_no % 2 == 0 else -1,
+                    "color": random.choice(pedestrian_colors),
+                    "hit_cd": 0.0
+                })
+
         self.player = {
             "x": 0.0,
             "z": 0.0,
@@ -215,11 +237,19 @@ class DrivingSimulator:
         if self.msg_timer > 0:
             self.msg_timer -= dt
 
-        if self.state == "PARK":
-            self.parking.update(dt, pygame.key.get_pressed())
+        if self.state == "PAUSED":
             return
 
-        if self.state == "RESULT" and self.result_win and self.selected_level < 4:
+        if self.state == "PARK":
+            was_finished = self.parking.finished
+            self.parking.update(dt, pygame.key.get_pressed())
+            self.audio.update_engine(abs(self.parking.car["speed"]) / 195.0)
+            if not was_finished and self.parking.finished:
+                self.audio.play("success" if self.parking.win else "warning")
+            return
+
+        level_count = len(PARKING_LEVELS) if self.selected_vehicle == "PARQUEO" else len(VEHICLES[self.selected_vehicle]["levels"])
+        if self.state == "RESULT" and self.result_win and self.selected_level < level_count - 1:
             self.auto_next_timer -= dt
             if self.auto_next_timer <= 0:
                 self.start_level(self.selected_vehicle, self.selected_level + 1)
@@ -245,6 +275,7 @@ class DrivingSimulator:
             self.result_win = False
             self.result_reason = "¡SE AGOTÓ EL TIEMPO DE ENTREGA!"
             self.state = "RESULT"
+            self.audio.play("warning")
             return
 
         target_steer = (-1.0 if left else 0.0) + (1.0 if right else 0.0)
@@ -256,9 +287,10 @@ class DrivingSimulator:
         cur_seg = self.segments[seg_idx]
         slope = (self.segments[next_idx]["y"] - cur_seg["y"]) / SEG_LEN
 
+        road_limit = 0.88 - max(0.0, v_cfg["width_factor"] - 1.0) * 0.08
         max_spd = v_cfg["max_speed"]
-        if abs(p["x"]) > 1.05:
-            max_spd *= 0.65
+        if abs(p["x"]) > road_limit * 0.78:
+            max_spd *= 0.55
 
         slope_effect = -slope * 18.0
         if accel:
@@ -270,6 +302,7 @@ class DrivingSimulator:
             p["speed"] = max(0.0, p["speed"] - drag * dt)
 
         spd_ratio = p["speed"] / v_cfg["max_speed"]
+        self.audio.update_engine(spd_ratio)
         kmh = self.get_current_kmh()
 
         # --- CONTROL DE SEÑAL DE PARE CON CONTEO DE 3 SEGUNDOS ---
@@ -285,6 +318,7 @@ class DrivingSimulator:
                             s_cand["completed"] = True
                             self.time_left += 4.0
                             self.notify("¡PARE CUMPLIDO (3s)! PUEDES CONTINUAR (+4s)", (80, 235, 130))
+                            self.audio.play("success")
                     break
 
         for past_i in range(max(0, seg_idx - 4), seg_idx):
@@ -327,7 +361,7 @@ class DrivingSimulator:
         curve_pull = 0.24 + self.selected_level * 0.025
         p["x"] += p["steer"] * v_cfg["steer_speed"] * spd_ratio * dt
         p["x"] -= cur_seg["curve"] * curve_pull * (spd_ratio ** 1.25) * dt
-        p["x"] = max(-1.45, min(1.45, p["x"]))
+        p["x"] = max(-road_limit, min(road_limit, p["x"]))
 
         self.world_scroll += cur_seg["curve"] * p["speed"] * dt * 0.1
         p["z"] += p["speed"] * dt
@@ -339,12 +373,14 @@ class DrivingSimulator:
                 self.result_reason = "¡NIVEL REPROBADO POR INCUMPLIR SEÑALES!"
             else:
                 self.result_win = True
-                if self.selected_level < 4:
+                level_count = len(VEHICLES[self.selected_vehicle]["levels"])
+                if self.selected_level < level_count - 1:
                     self.result_reason = f"¡NIVEL {self.selected_level + 1} APROBADO SIN INFRACCIONES!"
                     self.auto_next_timer = 3.5
                 else:
                     self.result_reason = "¡CAMPEONATO COMPLETADO AL 100%!"
             self.state = "RESULT"
+            self.audio.play("success" if self.result_win else "warning")
             return
 
         hit_width = 0.26 * v_cfg["width_factor"]
@@ -365,10 +401,38 @@ class DrivingSimulator:
                 obs["hit_cd"] = 1.2
                 p["speed"] *= 0.35
                 p["damage"] = min(100, p["damage"] + dmg_per_hit)
+                self.audio.play("collision")
                 self.notify(f"¡IMPACTO! (+{dmg_per_hit}% DAÑO)", (255, 80, 60))
                 if p["damage"] >= 100:
                     self.result_win = False
                     self.result_reason = "¡VEHÍCULO AVERIADO POR IMPACTOS!"
+                    self.state = "RESULT"
+                    return
+
+        # Animación y detección de peatones en los pasos peatonales.
+        pedestrian_hit_width = 0.28 * v_cfg["width_factor"]
+        for ped in self.pedestrians:
+            if ped["hit_cd"] > 0:
+                ped["hit_cd"] -= dt
+
+            ped["x"] += ped["speed"] * ped["direction"] * dt
+            if ped["x"] > 1.25:
+                ped["x"] = 1.25
+                ped["direction"] = -1
+            elif ped["x"] < -1.25:
+                ped["x"] = -1.25
+                ped["direction"] = 1
+
+            if abs(ped["z"] - p["z"]) < 24 and abs(ped["x"] - p["x"]) < pedestrian_hit_width and ped["hit_cd"] <= 0:
+                ped["hit_cd"] = 2.0
+                p["speed"] *= 0.25
+                p["damage"] = min(100, p["damage"] + 35)
+                self.audio.play("collision")
+                self.infractions.append("Atropelló a un peatón en el paso habilitado")
+                self.notify("¡PELIGRO! ATROPELLASTE A UN PEATÓN", (255, 45, 45))
+                if p["damage"] >= 100:
+                    self.result_win = False
+                    self.result_reason = "¡VEHÍCULO AVERIADO POR ATROPELLAR!"
                     self.state = "RESULT"
                     return
 
@@ -432,6 +496,14 @@ class DrivingSimulator:
             self.draw_level_menu()
         elif self.state == "PARK":
             self.parking.draw(screen)
+        elif self.state == "PAUSED":
+            if getattr(self, "paused_from", None) == "PARK":
+                self.parking.draw(screen)
+            elif getattr(self, "paused_from", None) in ("DRIVE", "RESULT"):
+                self.draw_road()
+                if getattr(self, "paused_from", None) == "DRIVE":
+                    draw_player_vehicle(screen, self.selected_vehicle, self.player, self.elapsed, WIDTH, HEIGHT, self.braking)
+            self.draw_pause_overlay()
         elif self.state == "DRIVE":
             self.draw_road()
             draw_player_vehicle(screen, self.selected_vehicle, self.player, self.elapsed, WIDTH, HEIGHT, self.braking)
@@ -466,7 +538,7 @@ class DrivingSimulator:
                 draw_parking_icon(screen, rx + card_w // 2, y + 135)
                 draw_text(screen, "PARQUEO", font_md, accent, rx + card_w // 2, y + 220, "center")
                 draw_text(screen, "ESPACIOS PEQUEÑOS", font_xs, (255, 230, 120), rx + card_w // 2, y + 255, "center")
-                draw_text(screen, "5 MANIOBRAS DE PRECISIÓN", font_xs, (220, 235, 255), rx + card_w // 2, y + 285, "center")
+                draw_text(screen, "15 MANIOBRAS DE PRECISIÓN", font_xs, (220, 235, 255), rx + card_w // 2, y + 285, "center")
 
                 draw_text(screen, "Precisión:", font_xs, (200, 200, 200), rx + 22, y + 325)
                 pygame.draw.rect(screen, (20, 24, 34), (rx + 108, y + 327, 150, 14), border_radius=4)
@@ -483,7 +555,7 @@ class DrivingSimulator:
                 draw_vehicle_preview(screen, k, rx + card_w // 2, y + 140)
                 title_short = "AUTO" if k == "AUTO" else ("CAMIÓN" if k == "CAMION" else "VOLQUETE")
                 draw_text(screen, title_short, font_md, cfg["color"], rx + card_w // 2, y + 225, "center")
-                draw_text(screen, "5 NIVELES CON SEÑALES", font_xs, (255, 255, 255), rx + card_w // 2, y + 265, "center")
+                draw_text(screen, "15 NIVELES CON SEÑALES", font_xs, (255, 255, 255), rx + card_w // 2, y + 265, "center")
 
                 spd_pct = cfg["max_speed"] / 900.0
                 peso_pct = 0.35 if k == "AUTO" else (0.75 if k == "CAMION" else 1.0)
@@ -495,14 +567,21 @@ class DrivingSimulator:
                 pygame.draw.rect(screen, (20, 24, 34), (rx + 108, y + 347, 150, 14), border_radius=4)
                 pygame.draw.rect(screen, (255, 180, 40), (rx + 108, y + 347, int(150 * peso_pct), 14), border_radius=4)
 
-        draw_text(screen, "HAZ CLIC EN UNA OPCIÓN PARA COMENZAR", font_sm, (220, 220, 220), WIDTH // 2, HEIGHT - 45, "center")
+        draw_text(screen, "HAZ CLIC EN UNA OPCIÓN PARA COMENZAR  |  [M] SILENCIAR / ACTIVAR AUDIO", font_sm, (220, 220, 220), WIDTH // 2, HEIGHT - 45, "center")
 
     def draw_level_menu(self):
         screen.fill((22, 28, 42))
         self.lvl_rects = []
-        card_w, card_h = 840, 78
-        rx = (WIDTH - card_w) // 2
-        dificultades = ["FÁCIL", "NORMAL", "MEDIO", "DIFÍCIL", "EXTREMO"]
+        card_w, card_h = 390, 66
+        gap_x, gap_y = 18, 14
+        grid_w = 3 * card_w + 2 * gap_x
+        rx = (WIDTH - grid_w) // 2
+        dificultades = [
+            "FÁCIL", "NORMAL", "MEDIO", "DIFÍCIL", "EXTREMO",
+            "PRO", "EXPERTO", "AVANZADO", "TÉCNICO", "VETERANO",
+            "ÉLITE", "MAESTRO", "COMPETICIÓN", "PROFESIONAL", "MÁXIMA EXIGENCIA"
+        ]
+        level_count = len(PARKING_LEVELS) if self.selected_vehicle == "PARQUEO" else len(VEHICLES[self.selected_vehicle]["levels"])
 
         if self.selected_vehicle == "PARQUEO":
             accent = (75, 185, 255)
@@ -510,34 +589,45 @@ class DrivingSimulator:
             draw_text(screen, "ESTACIONA DENTRO DEL RECUADRO SIN CHOCAR Y MANTENTE DETENIDO 2 SEGUNDOS", font_sm, (210, 220, 235), WIDTH // 2, 125, "center")
 
             for i, lvl in enumerate(PARKING_LEVELS):
-                ry = 175 + i * 92
-                rect = pygame.Rect(rx, ry, card_w, card_h)
+                col, row = i % 3, i // 3
+                cx = rx + col * (card_w + gap_x)
+                ry = 150 + row * (card_h + gap_y)
+                rect = pygame.Rect(cx, ry, card_w, card_h)
                 self.lvl_rects.append((i, rect))
 
                 pygame.draw.rect(screen, (32, 44, 66), rect, border_radius=10)
                 pygame.draw.rect(screen, accent, rect, 3, border_radius=10)
 
-                draw_text(screen, lvl["name"], font_md, (255, 255, 255), rx + 26, ry + 20)
-                info = f"{dificultades[i]}  |  Tiempo límite: {lvl['time']}s"
-                draw_text(screen, info, font_xs, (180, 225, 255), rx + card_w - 25, ry + 28, "right")
+                draw_text(screen, lvl["name"], font_sm, (255, 255, 255), cx + 14, ry + 10)
+                draw_text(screen, f"{dificultades[i]}  |  {lvl['time']}s", font_xs, (180, 225, 255), cx + card_w - 14, ry + 42, "right")
         else:
             v_cfg = VEHICLES[self.selected_vehicle]
             draw_text(screen, f"{v_cfg['title']} - SELECCIONA RUTA", font_lg, v_cfg["color"], WIDTH // 2, 75, "center")
             draw_text(screen, "PARA AVANZAR DE NIVEL DEBES COMPLETAR EL RECORRIDO CON 0 INFRACCIONES", font_sm, (210, 220, 235), WIDTH // 2, 125, "center")
 
             for i, lvl in enumerate(v_cfg["levels"]):
-                ry = 175 + i * 92
-                rect = pygame.Rect(rx, ry, card_w, card_h)
+                col, row = i % 3, i // 3
+                cx = rx + col * (card_w + gap_x)
+                ry = 150 + row * (card_h + gap_y)
+                rect = pygame.Rect(cx, ry, card_w, card_h)
                 self.lvl_rects.append((i, rect))
 
                 pygame.draw.rect(screen, (36, 44, 62), rect, border_radius=10)
                 pygame.draw.rect(screen, v_cfg["color"], rect, 3, border_radius=10)
 
-                draw_text(screen, lvl["name"], font_md, (255, 255, 255), rx + 26, ry + 20)
+                draw_text(screen, lvl["name"], font_sm, (255, 255, 255), cx + 14, ry + 8)
                 dist_m = int(lvl["dist"] * METERS_PER_SEG)
-                info = f"Dist: {dist_m}m  |  {dificultades[i]}  |  Tiempo: {lvl['time'] + 35}s"
-                draw_text(screen, info, font_xs, (180, 220, 255), rx + card_w - 25, ry + 28, "right")
-
+                info = f"{dist_m}m  |  {dificultades[i]}  |  {lvl['time'] + 35}s"
+                draw_text(screen, info, font_xs, (180, 220, 255), cx + card_w - 14, ry + 42, "right")
+        draw_text(
+            screen,
+            f"15 NIVELES DISPONIBLES - SELECCIONA UNO PARA COMENZAR",
+            font_xs,
+            (210, 220, 235),
+            WIDTH // 2,
+            HEIGHT - 100,
+            "center"
+        )
         draw_text(screen, "[ESC] VOLVER AL MENÚ PRINCIPAL", font_sm, (255, 215, 0), WIDTH // 2, HEIGHT - 40, "center")
 
     def draw_road(self):
@@ -651,6 +741,16 @@ class DrivingSimulator:
                 sx_sign = int(x1 + seg["sign"]["side"] * w1)
                 self.draw_traffic_sign(seg["sign"], sx_sign, y1, s1)
 
+            for ped in self.pedestrians:
+                if int(ped["z"] // SEG_LEN) == seg["index"]:
+                    px = int(x1 + ped["x"] * w1)
+                    ped_h = max(10, int(58 * s1))
+                    ped_w = max(5, int(20 * s1))
+                    py = int(y1 - ped_h)
+                    pygame.draw.rect(screen, (45, 45, 50), (px - ped_w // 2, py + int(ped_h * 0.48), ped_w, int(ped_h * 0.52)), border_radius=3)
+                    pygame.draw.circle(screen, (220, 185, 145), (px, py + int(ped_h * 0.18)), max(4, int(ped_h * 0.20)))
+                    pygame.draw.rect(screen, ped["color"], (px - ped_w // 2, py + int(ped_h * 0.32), ped_w, int(ped_h * 0.32)), border_radius=3)
+
             for obs in self.obstacles:
                 if int(obs["z"] // SEG_LEN) == seg["index"]:
                     ox = int(x1 + obs["x"] * w1)
@@ -668,7 +768,11 @@ class DrivingSimulator:
         v_cfg = VEHICLES[self.selected_vehicle]
         l_cfg = v_cfg["levels"][self.selected_level]
         p = self.player
-        dificultades = ["FÁCIL", "NORMAL", "MEDIO", "DIFÍCIL", "EXTREMO"]
+        dificultades = [
+            "FÁCIL", "NORMAL", "MEDIO", "DIFÍCIL", "EXTREMO",
+            "PRO", "EXPERTO", "AVANZADO", "TÉCNICO", "VETERANO",
+            "ÉLITE", "MAESTRO", "COMPETICIÓN", "PROFESIONAL", "MÁXIMA EXIGENCIA"
+        ]
 
         pygame.draw.rect(screen, (20, 26, 38), (20, 18, 380, 92), border_radius=8)
         pygame.draw.rect(screen, v_cfg["color"], (20, 18, 380, 92), 2, border_radius=8)
@@ -719,9 +823,21 @@ class DrivingSimulator:
 
         kmh = self.get_current_kmh()
         ms_inst = kmh / 3.6
+        if kmh < 1:
+            gear = "N"
+        elif kmh < 35:
+            gear = "1"
+        elif kmh < 65:
+            gear = "2"
+        elif kmh < 95:
+            gear = "3"
+        elif kmh < 125:
+            gear = "4"
+        else:
+            gear = "5"
         pygame.draw.rect(screen, (20, 26, 38), (20, HEIGHT - 125, 360, 105), border_radius=8)
         spd_col = (255, 70, 70) if kmh > p["speed_limit"] else (0, 230, 255)
-        draw_text(screen, f"{kmh} Km/h ({ms_inst:.1f} m/s)", font_md, spd_col, 34, HEIGHT - 112)
+        draw_text(screen, f"{kmh} Km/h ({ms_inst:.1f} m/s)  |  MARCHA {gear}", font_md, spd_col, 34, HEIGHT - 112)
         dmg_col = (255, 70, 70) if p["damage"] >= 50 else (120, 235, 130)
         draw_text(screen, f"DAÑO VEHÍCULO: {p['damage']}%", font_xs, dmg_col, 34, HEIGHT - 52)
 
@@ -729,7 +845,7 @@ class DrivingSimulator:
         pygame.draw.circle(screen, (220, 25, 25), (332, HEIGHT - 72), 30, 5)
         draw_text(screen, str(p["speed_limit"]), font_sm, (15, 15, 20), 332, HEIGHT - 72, "center", shadow=False)
 
-        draw_text(screen, "[W/ARRIBA] Acelerar  |  [S/ABAJO] Frenar  |  [ESC] Menú", font_xs, (235, 235, 235), WIDTH - 24, HEIGHT - 34, "right")
+        draw_text(screen, "[W/ARRIBA] Acelerar  |  [S/ABAJO] Frenar  |  [H] Bocina  |  [P] Pausa  |  [M] Audio", font_xs, (235, 235, 235), WIDTH - 24, HEIGHT - 34, "right")
 
         if self.active_pare:
             _, pare_sign = self.active_pare
@@ -748,6 +864,18 @@ class DrivingSimulator:
 
         elif self.msg_timer > 0:
             draw_text(screen, self.message, font_md, self.msg_color, WIDTH // 2, 155, "center")
+
+    def draw_pause_overlay(self):
+        ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        ov.fill((0, 0, 0, 175))
+        screen.blit(ov, (0, 0))
+
+        panel = pygame.Rect(WIDTH // 2 - 260, HEIGHT // 2 - 120, 520, 240)
+        pygame.draw.rect(screen, (28, 35, 50), panel, border_radius=16)
+        pygame.draw.rect(screen, (255, 210, 60), panel, 4, border_radius=16)
+        draw_text(screen, "JUEGO EN PAUSA", font_lg, (255, 220, 60), WIDTH // 2, HEIGHT // 2 - 55, "center")
+        draw_text(screen, "[P] CONTINUAR", font_md, (255, 255, 255), WIDTH // 2, HEIGHT // 2 + 20, "center")
+        draw_text(screen, "[ESC] VOLVER A LAS OPCIONES", font_sm, (180, 220, 255), WIDTH // 2, HEIGHT // 2 + 72, "center")
 
     def draw_result(self):
         ov = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -780,7 +908,8 @@ class DrivingSimulator:
             if len(self.infractions) > 7:
                 draw_text(screen, f"... y {len(self.infractions) - 7} infracciones adicionales.", font_xs, (220, 180, 180), rx + 35, ry + 295)
 
-        if self.result_win and self.selected_level < 4:
+        level_count = len(VEHICLES[self.selected_vehicle]["levels"])
+        if self.result_win and self.selected_level < level_count - 1:
             sub = f"CARGANDO NIVEL {self.selected_level + 2} EN {max(0.0, self.auto_next_timer):.1f}s... (O PRESIONA [ENTER])"
         elif self.result_win:
             sub = "¡DOMINASTE TODOS LOS NIVELES DE ESTE VEHÍCULO!  |  [ESC] MENÚ"
@@ -805,17 +934,40 @@ def main():
                         if rect.collidepoint(event.pos):
                             sim.selected_vehicle = k
                             sim.state = "SELECT_LEVEL"
+                            sim.level_scroll = 0
                 elif sim.state == "SELECT_LEVEL":
                     for idx, rect in getattr(sim, "lvl_rects", []):
                         if rect.collidepoint(event.pos):
                             sim.start_level(sim.selected_vehicle, idx)
+            if event.type == pygame.MOUSEBUTTONDOWN and sim.state == "SELECT_LEVEL":
+                level_count = len(PARKING_LEVELS) if sim.selected_vehicle == "PARQUEO" else len(VEHICLES[sim.selected_vehicle]["levels"])
+                if event.button == 4:
+                    sim.level_scroll = max(0, sim.level_scroll - 1)
+                elif event.button == 5:
+                    sim.level_scroll = min(level_count - 5, sim.level_scroll + 1)
 
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    if sim.state == "SELECT_LEVEL":
+                    if sim.state == "PAUSED":
+                        sim.state = "SELECT_LEVEL"
+                        sim.audio.set_mode("MENU")
+                    elif sim.state == "SELECT_LEVEL":
                         sim.state = "SELECT_VEHICLE"
                     elif sim.state in ("DRIVE", "RESULT", "PARK"):
                         sim.state = "SELECT_LEVEL"
+                        sim.audio.set_mode("MENU")
+                elif event.key == pygame.K_p:
+                    if sim.state in ("DRIVE", "PARK"):
+                        sim.paused_from = sim.state
+                        sim.state = "PAUSED"
+                        sim.audio.set_mode("PAUSED")
+                    elif sim.state == "PAUSED":
+                        sim.state = sim.paused_from
+                        sim.audio.set_mode(sim.paused_from)
+                elif event.key == pygame.K_m:
+                    sim.audio.toggle_mute()
+                elif event.key == pygame.K_h and sim.state in ("DRIVE", "PARK"):
+                    sim.audio.play("horn")
                 elif sim.state == "PARK" and sim.parking.finished:
                     if not sim.parking.win and event.key == pygame.K_r:
                         sim.parking.start(sim.parking.level_idx)
@@ -824,7 +976,7 @@ def main():
                 elif sim.state == "RESULT":
                     if not sim.result_win and event.key == pygame.K_r:
                         sim.start_level(sim.selected_vehicle, sim.selected_level)
-                    elif sim.result_win and sim.selected_level < 4 and event.key == pygame.K_RETURN:
+                    elif sim.result_win and sim.selected_level < len(VEHICLES[sim.selected_vehicle]["levels"]) - 1 and event.key == pygame.K_RETURN:
                         sim.start_level(sim.selected_vehicle, sim.selected_level + 1)
 
         sim.update(dt)
